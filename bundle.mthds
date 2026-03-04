@@ -1,0 +1,125 @@
+domain    = "hr_offboarding_processor"
+description = "Validate offboarding compliance for departing employees against checklists and legal requirements"
+main_pipe = "offboarding_processing"
+
+[concept.ChecklistItem]
+description = "Status of a single offboarding checklist item"
+
+[concept.ChecklistItem.structure]
+item_name         = { type = "text", description = "Name of the checklist item", required = true }
+category          = { choices = ["IT access", "equipment", "payroll", "benefits", "legal", "knowledge transfer", "communication"], description = "Category of the item", required = true }
+status            = { choices = ["completed", "in progress", "not started", "overdue", "not applicable"], description = "Current status", required = true }
+responsible_party = { type = "text", description = "Person or team responsible" }
+deadline          = { type = "text", description = "Deadline for completion" }
+evidence          = { type = "text", description = "Document reference if completion evidence found" }
+
+[concept.OffboardingStatus]
+description = "Complete offboarding compliance status for a single departing employee"
+
+[concept.OffboardingStatus.structure]
+employee_name       = { type = "text", description = "Full name of the departing employee", required = true }
+department          = { type = "text", description = "Department" }
+last_day            = { type = "text", description = "Last day of employment" }
+termination_type    = { choices = ["resignation", "involuntary", "retirement", "contract end"], description = "Type of termination", required = true }
+checklist_items     = { type = "list", item_type = "concept", item_concept_ref = "hr_offboarding_processor.ChecklistItem", description = "Status of each checklist item" }
+final_paycheck_compliant = { choices = ["yes", "no", "unknown"], description = "Whether final paycheck timeline meets state requirements" }
+cobra_notice_required    = { choices = ["yes", "no"], description = "Whether COBRA/benefits continuation notice is required" }
+nda_reminder_sent        = { choices = ["yes", "no"], description = "Whether non-compete/NDA reminders were sent" }
+unemployment_docs_ready  = { choices = ["yes", "no"], description = "Whether unemployment documentation is prepared" }
+risk_flags          = { type = "text", description = "Overdue items or missing legal requirements" }
+overall_status      = { choices = ["complete", "on track", "at risk", "critical gaps"], description = "Overall offboarding status", required = true }
+
+[concept.OffboardingReport]
+description = "Aggregate offboarding report across all departing employees"
+
+[concept.OffboardingReport.structure]
+total_departures        = { type = "integer", description = "Total employees being offboarded", required = true }
+status_summary          = { type = "text", description = "Count by status: complete, on track, at risk, critical gaps", required = true }
+overdue_items           = { type = "text", description = "All overdue items across all departures", required = true }
+pattern_analysis        = { type = "text", description = "Which checklist items are most frequently missed" }
+executive_summary       = { type = "text", description = "Executive summary for HR leadership", required = true }
+
+# --- Pipes ---
+
+[pipe.offboarding_processing]
+type        = "PipeSequence"
+description = "Validate offboarding compliance for all departing employees"
+inputs      = { employee_records = "Document[]", offboarding_checklist = "Text", exit_documents = "Text" }
+output      = "OffboardingReport"
+steps = [
+    { pipe = "process_single_employee", batch_over = "employee_records", batch_as = "employee_record", result = "offboarding_statuses" },
+    { pipe = "compile_offboarding_report", result = "offboarding_report" },
+]
+
+[pipe.process_single_employee]
+type        = "PipeSequence"
+description = "Extract and validate offboarding for a single employee"
+inputs      = { employee_record = "Document", offboarding_checklist = "Text", exit_documents = "Text" }
+output      = "OffboardingStatus"
+steps = [
+    { pipe = "extract_employee_info", result = "pages" },
+    { pipe = "validate_offboarding", result = "offboarding_status" },
+]
+
+[pipe.extract_employee_info]
+type        = "PipeExtract"
+description = "Extract text from an employee's offboarding records"
+inputs      = { employee_record = "Document" }
+output      = "Page[]"
+model       = "@default-text-from-pdf"
+
+[pipe.validate_offboarding]
+type        = "PipeLLM"
+description = "Validate an employee's offboarding against the checklist and legal requirements"
+inputs      = { pages = "Page[]", offboarding_checklist = "Text", exit_documents = "Text" }
+output      = "OffboardingStatus"
+model       = "$writing-factual"
+prompt      = """You are an HR compliance specialist validating offboarding completeness.
+
+From the employee record, identify: employee name, department, last day, and termination type (resignation, involuntary, retirement, or contract end).
+
+Check each item on the offboarding checklist against the employee's records and exit documents:
+- Category: IT access, equipment, payroll, benefits, legal, knowledge transfer, or communication
+- Status: completed, in progress, not started, overdue, or not applicable
+- Identify the responsible party and deadline
+- Note any evidence of completion found in the documents
+
+Check legal compliance:
+- Final paycheck: does the timeline meet state-specific requirements? (Some states require immediate payment on termination, others allow next pay period)
+- COBRA/benefits continuation notice: required yes or no
+- Non-compete/NDA reminders: were they sent?
+- Unemployment documentation: prepared?
+
+Flag risk items: overdue checklist items and missing legal requirements.
+
+Assess overall status: complete, on track, at risk, or critical gaps.
+
+--- OFFBOARDING CHECKLIST ---
+@offboarding_checklist
+
+--- EXIT DOCUMENTS ---
+@exit_documents
+
+--- EMPLOYEE RECORD ---
+@pages"""
+
+[pipe.compile_offboarding_report]
+type        = "PipeLLM"
+description = "Compile all offboarding statuses into an aggregate report"
+inputs      = { offboarding_statuses = "OffboardingStatus[]", offboarding_checklist = "Text" }
+output      = "OffboardingReport"
+model       = "$writing-factual"
+prompt      = """You are an HR director compiling an offboarding compliance report.
+
+Summarize offboarding status across all departing employees:
+
+1. Count employees by status tier (complete, on track, at risk, critical gaps).
+2. List all overdue items across all departures, grouped by employee and sorted by urgency.
+3. Analyze patterns: which checklist items are most frequently missed or delayed?
+4. Write an executive summary highlighting the overall state and priority actions needed.
+
+--- OFFBOARDING CHECKLIST ---
+@offboarding_checklist
+
+--- ALL OFFBOARDING STATUSES ---
+@offboarding_statuses"""

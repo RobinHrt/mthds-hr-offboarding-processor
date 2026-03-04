@@ -1,0 +1,25 @@
+{
+  "employee_records": {
+    "concept": "native.Document",
+    "content": [
+      {
+        "url": "/path/to/employee1_record.pdf"
+      },
+      {
+        "url": "/path/to/employee2_record.pdf"
+      }
+    ]
+  },
+  "offboarding_checklist": {
+    "concept": "native.Text",
+    "content": {
+      "text": "text_value"
+    }
+  },
+  "exit_documents": {
+    "concept": "native.Text",
+    "content": {
+      "text": "text_value"
+    }
+  }
+}

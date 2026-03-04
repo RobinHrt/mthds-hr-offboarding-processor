@@ -1,0 +1,12 @@
+[package]
+name = "hr_offboard_processor"
+address = "github.com/RobinHrt/mthds-hr-offboarding-processor"
+display_name = "HR Offboarding Processor"
+version = "1.0.0"
+description = "Validate offboarding compliance for departing employees"
+license = "MIT"
+mthds_version = ">=1.0.0"
+main_pipe = "offboarding_processing"
+
+[exports.hr_offboarding_processor]
+pipes = ["offboarding_processing", "process_single_employee", "extract_employee_info", "validate_offboarding", "compile_offboarding_report"]
